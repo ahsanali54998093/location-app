@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="ur">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Location Shifter</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<style>
+  body { font-family: sans-serif; margin: 0; padding: 10px; background:#f5f5f5; }
+  .box { background:#fff; padding:12px; border-radius:10px; margin-bottom:10px; }
+  label { display:block; margin:8px 0 2px; font-size:14px; font-weight:bold; }
+  input, select, button { width:100%; padding:10px; font-size:16px; border-radius:8px; border:1px solid #ccc; box-sizing:border-box; }
+  button { background:#2563eb; color:#fff; border:none; margin-top:10px; cursor:pointer; }
+  button:active { background:#1e40af; }
+  .row { display:flex; gap:8px; }
+  .row > div { flex:1; }
+  #map { height: 300px; border-radius:10px; }
+  .out { background:#eef; padding:10px; border-radius:8px; margin-top:10px; font-size:14px; word-break:break-all; }
+  h3 { margin:6px 0; font-size:15px; color:#2563eb; }
+</style>
+</head>
+<body>
+
+<div class="box">
+  <h3>1️⃣ Asal Location</h3>
+  <button onclick="getRealLocation()">📍 Meri Asal Location Lein</button>
+</div>
+
+<div class="box">
+  <h3>2️⃣ Auto Shift (5–15 km)</h3>
+  <label>Distance (km):</label>
+  <input type="number" id="dist" value="10" min="5" max="15" step="1">
+  <label>Direction:</label>
+  <select id="dir">
+    <option value="0">North (Shamal)</option>
+    <option value="90">East (Mashriq)</option>
+    <option value="180">South (Janoob)</option>
+    <option value="270">West (Maghrib)</option>
+  </select>
+  <button onclick="shiftLocation()">🚀 Auto Shift Karein</button>
+</div>
+
+<div class="box">
+  <h3>3️⃣ Manual Coordinates</h3>
+  <div class="row">
+    <div>
+      <label>Latitude:</label>
+      <input type="number" id="manLat" step="0.000001" placeholder="31.5204">
+    </div>
+    <div>
+      <label>Longitude:</label>
+      <input type="number" id="manLng" step="0.000001" placeholder="74.3587">
+    </div>
+  </div>
+  <button onclick="setManual()">📌 Manual Location Set Karein</button>
+</div>
+
+<div class="box">
+  <div id="map"></div>
+  <div class="out" id="output">Location load ho rahi hai...</div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+let map, realMarker, fakeMarker, realLatLng;
+
+map = L.map('map').setView([31.5204, 74.3587], 11);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 19, attribution: '© OpenStreetMap'
+}).addTo(map);
+
+map.on('click', function(e) {
+  document.getElementById('manLat').value = e.latlng.lat.toFixed(6);
+  document.getElementById('manLng').value = e.latlng.lng.toFixed(6);
+});
+
+function getRealLocation() {
+  if (!navigator.geolocation) {
+    alert("Browser location support nahi karta");
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(pos => {
+    realLatLng = [pos.coords.latitude, pos.coords.longitude];
+    map.setView(realLatLng, 15);
+    if (realMarker) map.removeLayer(realMarker);
+    realMarker = L.marker(realLatLng).addTo(map)
+      .bindPopup("📍 Asal Location").openPopup();
+    document.getElementById('manLat').value = realLatLng[0].toFixed(6);
+    document.getElementById('manLng').value = realLatLng[1].toFixed(6);
+    document.getElementById('output').innerHTML =
+      `Asal: ${realLatLng[0].toFixed(6)}, ${realLatLng[1].toFixed(6)}`;
+  }, err => {
+    alert("Location nahi mili: " + err.message);
+  }, { enableHighAccuracy: true });
+}
+
+function shiftLocation() {
+  if (!realLatLng) { alert("Pehle asal location lein"); return; }
+  const dist = parseFloat(document.getElementById('dist').value);
+  const dir  = parseFloat(document.getElementById('dir').value);
+  if (isNaN(dist) || dist < 5 || dist > 15) {
+    alert("Distance 5 se 15 km ke darmiyan honi chahiye");
+    return;
+  }
+  const [lat, lng] = realLatLng;
+  const R = 6371, d = dist / R, brng = dir * Math.PI / 180;
+  const lat1 = lat * Math.PI / 180, lng1 = lng * Math.PI / 180;
+  const lat2 = Math.asin(Math.sin(lat1)*Math.cos(d) +
+               Math.cos(lat1)*Math.sin(d)*Math.cos(brng));
+  const lng2 = lng1 + Math.atan2(
+               Math.sin(brng)*Math.sin(d)*Math.cos(lat1),
+               Math.cos(d) - Math.sin(lat1)*Math.sin(lat2));
+  placeFake(lat2*180/Math.PI, lng2*180/Math.PI, `${dist} km ${dir}° direction`);
+}
+
+function setManual() {
+  const lat = parseFloat(document.getElementById('manLat').value);
+  const lng = parseFloat(document.getElementById('manLng').value);
+  if (isNaN(lat) || isNaN(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
+    alert("Sahi coordinates daalein");
+    return;
+  }
+  placeFake(lat, lng, "Manual coordinates");
+}
+
+function placeFake(lat, lng, note) {
+  if (fakeMarker) map.removeLayer(fakeMarker);
+  fakeMarker = L.marker([lat, lng], {icon: L.icon({
+      iconUrl: 'https://maps.google.com/mapfiles/ms/icons/green-dot.png',
+      iconSize: [32,32]
+    })}).addTo(map).bindPopup("🚀 Shifted Location").openPopup();
+  if (realLatLng) map.fitBounds([realLatLng, [lat, lng]]);
+  else map.setView([lat, lng], 15);
+  document.getElementById('output').innerHTML =
+    `✅ Naya Location:<br><b>${lat.toFixed(6)}, ${lng.toFixed(6)}</b><br><small>(${note})</small>`;
+}
+</script>
+</body>
+</html>
